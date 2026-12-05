@@ -3,3 +3,11 @@
 /data/test/
 /682_project
 *.pdf
+*.json
+results/
+judaic_languages/
+judaic_tests/
+transliteration/
+__pycache__/
+*.tra
+*.tes

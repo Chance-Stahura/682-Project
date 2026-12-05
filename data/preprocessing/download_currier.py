@@ -35,6 +35,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Download and preprocess Currier transliteration."
     )
+    
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -42,14 +43,39 @@ def parse_args() -> argparse.Namespace:
         help="Directory for the processed transliteration (default: transliteration).",
     )
     parser.add_argument(
-        "--output-name",
-        default="currier.tra",
-        help="Output filename (default: currier.tra).",
+        "--output-raw",
+        default="currier_raw.tra",
+        help="Output filename (default: currier_raw.tra).",
+    )
+    parser.add_argument(
+        "--output-normal",
+        default="currier_normalized.tra",
+        help="Output filename (default: currier_normalized.tra).",
+    )
+    parser.add_argument(
+        "--output-no-digits",
+        default="currier_normalized_no_digits.tra",
+        help="Output filename (default: currier_normalized_no_digits.tra).",
+    )
+    parser.add_argument(
+        "--output-no-qmark",
+        default="currier_normalized_no_qmark.tra",
+        help="Output filename (default: currier_normalized_no_qmark.tra).",
+    )
+    parser.add_argument(
+        "--output-no-digit-qmark",
+        default="currier_normalized_no_digit_qmark.tra",
+        help="Output filename (default: currier_normalized_no_digit_qmark.tra).",
     )
     parser.add_argument(
         "--revision",
         default="main",
         help="Hugging Face dataset revision or commit (default: main).",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace existing Currier output files.",
     )
     return parser.parse_args()
 
@@ -84,17 +110,79 @@ def main() -> int:
     args = parse_args()
     dataset = load_currier(args.revision)
 
+    raw_path = args.output_dir / args.output_raw
+    normal_path = args.output_dir / args.output_normal
+    no_digit_path = args.output_dir / args.output_no_digits
+    no_qmark_path = args.output_dir / args.output_no_qmark
+    no_digit_qmark_path =args.output_dir / args.output_no_digit_qmark
+    existing = [path for path in (
+                    raw_path, 
+                    normal_path, 
+                    no_digit_path,
+                    no_qmark_path,
+                    no_digit_qmark_path
+                ) if path.exists()]
+
+    if existing and not args.overwrite:
+        raise SystemExit(
+            "Currier output already exist. Use --overwrite to replace them"
+        )
+
     processed_lines = []
+    raw_lines = []
+
     for row in dataset:
         text = row.get("text_raw")
         if text:
+            raw_lines.append(text)
             processed = normalize_text(text)
             if processed:
                 processed_lines.append(processed)
+    
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = args.output_dir / args.output_name
-    output_path.write_text("\n".join(processed_lines) + "\n", encoding="utf-8")
+    raw_path.write_text(
+        "\n".join(raw_lines) + "\n", 
+        encoding="utf-8"
+    )
+
+    normal_path.write_text(
+        "\n".join(processed_lines) + "\n", 
+        encoding="utf-8"
+    )
+
+    no_digit = []
+    for line in processed_lines:
+        # remove digits
+        line = "".join(char for char in line if not char.isdigit())
+        # append to list
+        no_digit.append(line)
+    
+    no_digit_path.write_text(
+        "\n".join(no_digit) + "\n",
+        encoding="utf-8"
+    )
+
+    no_qmark = []
+    for line in processed_lines:
+        # remove ?s
+        line = line.replace("?", "")
+        # append to list
+        no_qmark.append(line)
+    
+    no_qmark_path.write_text(
+        "\n".join(no_qmark) + "\n",
+        encoding="utf-8"
+    )
+    
+    no_digit_qmark = []
+    for line in no_qmark:
+        line = "".join(char for char in line if not char.isdigit())
+        no_digit_qmark.append(line)
+
+    no_digit_qmark_path.write_text(
+        "\n".join(no_digit_qmark) + "\n",
+        encoding="utf-8"
+    )
 
     manifest = {
         "dataset": DATASET_ID,
@@ -103,7 +191,11 @@ def main() -> int:
         "revision": args.revision,
         "source_records": len(dataset),
         "processed_records": len(processed_lines),
-        "output": str(output_path),
+        "raw_output": str(raw_path),
+        "normalized_output": str(normal_path), 
+        "no_digit_output": str(no_digit_path),
+        "no_qmark_output": str(no_qmark_path),
+        "no_digit_qmark_output": str(no_digit_qmark_path),
         "processing": {
             "removed_annotations": ["<%>", "<$>"],
             "boundary_markers_replaced_with_spaces": [".", "<->", "<~>"],
@@ -117,7 +209,13 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    print(f"Wrote {output_path} ({len(processed_lines)} records)")
+  
+
+    print(f"Wrote {raw_path} ({len(raw_lines)} records)")
+    print(f"Wrote {normal_path} ({len(processed_lines)} records)")
+    print(f"Wrote {no_digit_path} ({len(no_digit)} records)")
+    print(f"Wrote {no_qmark_path} ({len(no_qmark)} records)")
+    print(f"Wrote {no_digit_qmark_path} ({len(no_digit_qmark)} records)")
     print(f"Wrote {manifest_path}")
     return 0
 
